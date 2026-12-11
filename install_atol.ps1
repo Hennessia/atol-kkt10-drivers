@@ -71,14 +71,14 @@ if ($SnoValue -gt 0) {
         Fail 'COM-объект AddIn.Fptr10 не создан — драйвер установлен и зарегистрирован?'
     }
     try {
-        $f.set_single_setting('Model', '0')
-        $f.set_single_setting('Port', '0')
+        $f.setSingleSetting('Model', '0')
+        $f.setSingleSetting('Port', '0')
         $f.open()
         if (-not $f.isOpened()) { Fail 'ККТ не подключена (auto-поиск не нашёл кассу)' }
 
-        Write-Host ('ККТ: ' + $f.get_param_string($P_MODEL_NAME) + ' сер.№ ' + $f.get_param_string($P_SERIAL))
+        Write-Host ('ККТ: ' + $f.getParamString($P_MODEL_NAME) + ' сер.№ ' + $f.getParamString($P_SERIAL))
 
-        if (-not $f.get_param_bool($P_FN_PRESENT)) {
+        if (-not $f.getParamBool($P_FN_PRESENT)) {
             Write-Host 'SNO-SKIP: в ККТ нет фискального накопителя, смена СНО не требуется'
         } else {
             $old = Read-Sno $f
