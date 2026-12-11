@@ -1,0 +1,63 @@
+﻿# install_atol.ps1 — автоматическая установка драйвера АТОЛ ККТ 10 и смена СНО по умолчанию на ОСН
+# Запуск: PowerShell от имени администратора
+#   powershell -ExecutionPolicy Bypass -File install_atol.ps1
+# Параметры:
+#   -SnoValue 1   (какую СНО ставить; 1=ОСН, 2=УСН доход, 4=УСН д-р, 16=ЕСН, 32=ПСН; 0 = пропустить смену СНО)
+#   -SkipInstall  (не устанавливать/обновлять драйвер, только СНО)
+param(
+    [int]$SnoValue = 1,
+    [switch]$SkipInstall
+)
+
+$ErrorActionPreference = 'Stop'
+$Installer = "$env:TEMP\kkt10-setup.exe"
+$Url = 'https://github.com/Hennessia/atol-kkt10-drivers/releases/download/v10.10.9.23/kkt10-setup.exe'
+$RegKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Драйвер ККТ v.10'
+$SetSnoPy = Join-Path $PSScriptRoot 'set_sno.py'
+
+function Fail($msg) { Write-Host "FAIL: $msg" -ForegroundColor Red; exit 1 }
+
+# --- Проверка прав администратора (High Integrity Level S-1-16-12288) ---
+$isAdmin = (& "$env:SystemRoot\System32\whoami.exe" /groups | Select-String 'S-1-16-12288').Count -gt 0
+if (-not $isAdmin) { Fail 'запустите сценарий от имени администратора' }
+
+# --- 1. Установка драйвера ---
+if (-not $SkipInstall) {
+    $installed = $null
+    try { $installed = (Get-ItemProperty $RegKey -ErrorAction Stop).DisplayVersion } catch {}
+    Write-Host "Установленная версия: $(if ($installed) { $installed } else { 'нет' })"
+
+    if ($installed -eq '10.10.9.23') {
+        Write-Host 'Драйвер 10.10.9.23 уже установлен — скачивание и установка пропускаются'
+    } else {
+        Write-Host "Скачивание $Url ..."
+        & curl.exe -L --ssl-no-revoke -o $Installer $Url
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path $Installer)) { Fail "скачивание не удалось (код $LASTEXITCODE)" }
+
+        Write-Host 'Тихая установка (/S /AcceptLicense)...'
+        $p = Start-Process $Installer -ArgumentList '/S', '/AcceptLicense' -Wait -PassThru
+        Remove-Item $Installer -Force -ErrorAction SilentlyContinue
+        if ($p.ExitCode -ne 0) { Fail "установка завершилась с кодом $($p.ExitCode) (10=лицензия, 740=нужен админ, 741=32-битная ОС)" }
+
+        $installed = (Get-ItemProperty $RegKey -ErrorAction SilentlyContinue).DisplayVersion
+        Write-Host "Установлена версия: $installed"
+    }
+} else {
+    Write-Host 'Установка драйвера пропущена (-SkipInstall)'
+}
+
+if (-not (Test-Path "$env:ProgramFiles\ATOL\Drivers10\KKT\bin\fptr10.dll")) {
+    Fail 'драйвер не найден после установки'
+}
+
+# --- 2. Смена СНО по умолчанию ---
+if ($SnoValue -gt 0) {
+    if (-not (Test-Path $SetSnoPy)) { Fail "не найден set_sno.py рядом со сценарием" }
+    Write-Host "Установка СНО по умолчанию = $SnoValue ..."
+    & python $SetSnoPy $SnoValue
+    if ($LASTEXITCODE -ne 0) { Fail 'не удалось изменить СНО (касса подключена?)' }
+} else {
+    Write-Host 'Смена СНО пропущена (-SnoValue 0)'
+}
+
+Write-Host 'ГОТОВО: драйвер установлен, СНО по умолчанию задано.' -ForegroundColor Green
